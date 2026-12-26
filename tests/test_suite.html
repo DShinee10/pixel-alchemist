@@ -28,6 +28,21 @@
       INITIAL_GOLD_COUNT
     } from '../src/engine/gameEngine.js';
     import { chooseBotAction } from '../src/ai/botAI.js';
+    import {
+      GAME_EVENTS,
+      EVENT_INTERVAL,
+      isEventRound,
+      getScheduledEvent,
+      getUpcomingEvent,
+      applyScheduledEvent
+    } from '../src/engine/events.js';
+    import {
+      ACHIEVEMENTS,
+      createGameRecord,
+      recordEvents,
+      recordWorldEvent,
+      getEarnedAchievements
+    } from '../src/data/achievements.js';
 
     const results = [];
     function assert(cond, msg) {
@@ -168,6 +183,82 @@
         totalTurns += s.turnNumber;
       }
       window.__TEST_META__ = { archmageWinsOutOf5: archmageWins, avgTurns: (totalTurns / 10).toFixed(1) };
+    });
+
+    // 9. World Events schedule
+    test('World Events: deterministic schedule, correct forecast, every event before any repeat', () => {
+      for (const seed of [0, 42, 1766750000000]) {
+        const rounds = GAME_EVENTS.map((_, i) => (i + 1) * EVENT_INTERVAL);
+        const ids = rounds.map(round => getScheduledEvent(seed, round).event.id);
+        assert(new Set(ids).size === GAME_EVENTS.length, `Seed ${seed}: repeated an event too early`);
+        assert(rounds.every(isEventRound) && !isEventRound(0) && !isEventRound(EVENT_INTERVAL + 1), 'Wrong event rounds');
+        const next = getUpcomingEvent(seed, EVENT_INTERVAL + 1);
+        assert(next.event.id === ids[1] && next.roundsLeft === EVENT_INTERVAL - 1, 'Forecast must match the schedule');
+      }
+    });
+
+    // 10. World Events never break the rules
+    test('World Events: 20 full matches keep every token, card and the 10-token hand limit intact', () => {
+      const allCards = TIER1_CARDS.length + TIER2_CARDS.length + TIER3_CARDS.length;
+      const seen = new Set();
+      for (let g = 0; g < 20; g++) {
+        let s = createInitialState({ mode: 'bot', difficulty: 'archmage', seed: 3000 + g });
+        for (let step = 0; s.phase !== 'GAME_OVER'; step++) {
+          assert(step < 400, `Game ${g} did not finish within 400 steps`);
+          const round = s.turnNumber;
+          const res = applyAction(s, chooseBotAction(s, 'archmage'));
+          assert(res.ok, `Game ${g}: illegal bot action after an event: ${res.error}`);
+          s = res.state;
+          if (s.phase !== 'ACTION' || s.turnNumber === round || !isEventRound(s.turnNumber)) continue;
+
+          const before = JSON.stringify(s);
+          const { state: next, event, moves, summary } = applyScheduledEvent(s);
+          const label = `Game ${g} ${event.id}`;
+          seen.add(event.id);
+          assert(JSON.stringify(s) === before, `${label}: input state was mutated`);
+          assert(summary.length > 0, `${label}: missing summary`);
+          assertTokenConservation(next, label);
+          for (const pl of next.players) {
+            assert(getTotalTokens(pl.tokens) <= 10, `${label}: hand limit exceeded`);
+            for (const c of ALL_TOKENS) {
+              const net = moves.filter(m => m.color === c && m.to === pl.index).length - moves.filter(m => m.color === c && m.from === pl.index).length;
+              assert(pl.tokens[c] === s.players[pl.index].tokens[c] + net, `${label}: moves do not match tokens`);
+              assert(pl.tokens[c] >= 0 && next.bank[c] >= 0, `${label}: negative token count`);
+            }
+          }
+          const cards = [1, 2, 3].flatMap(t => [...next.decks[t], ...next.market[t].filter(Boolean)])
+            .concat(next.players.flatMap(pl => [...pl.crafted, ...pl.reserved]));
+          assert(new Set(cards.map(c => c.id)).size === allCards && cards.length === allCards, `${label}: cards lost or duplicated`);
+          assert(next.patrons.length === 3 && new Set(next.patrons.map(p => p.id)).size === 3, `${label}: Patrons corrupted`);
+          s = next;
+        }
+      }
+      assert(seen.size === GAME_EVENTS.length, `Only saw ${[...seen].join(', ')}`);
+    });
+
+    // 11. Achievements
+    test('Achievements: earned from bot games only, with correct conditions', () => {
+      assert(new Set(ACHIEVEMENTS.map(a => a.id)).size === ACHIEVEMENTS.length, 'Achievement ids must be unique');
+      const s = createInitialState({ mode: 'bot', difficulty: 'archmage', seed: 1 });
+      assert(getEarnedAchievements(createGameRecord(), s).length === 0, 'Nothing is earned at the start');
+
+      const free = { type: 'CRAFT', playerIndex: 0, card: { points: 5 }, payment: { R: 0, B: 0, G: 0, W: 0, P: 0, Y: 0 } };
+      let rec = recordEvents(createGameRecord(), s, [{ ...free, playerIndex: 1 }]);
+      assert(rec.freeCrafts === 0 && rec.bestCraft === 0, "The bot's crafts must not count");
+      rec = recordEvents(rec, s, [free, { type: 'RESERVE_DECK', playerIndex: 0 }]);
+      assert(getEarnedAchievements(rec, s).sort().join() === 'free_craft,masterpiece', 'Mid-game achievements');
+
+      const win = { ...s, phase: 'GAME_OVER', winnerIndex: 0, turnNumber: 30, players: [{ ...s.players[0], points: 16 }, { ...s.players[1], points: 15 }] };
+      let ids = getEarnedAchievements({ ...rec, hintsUsed: 1 }, win);
+      assert(ids.includes('first_win') && ids.includes('beat_archmage'), 'Win achievements');
+      assert(!['no_hint', 'no_reserve', 'fast_win', 'landslide', 'comeback'].some(id => ids.includes(id)), 'Unmet conditions must stay locked');
+      ids = getEarnedAchievements({ ...createGameRecord(), worstDeficit: 9 }, win);
+      assert(['no_hint', 'no_reserve', 'comeback'].every(id => ids.includes(id)), 'Conditional wins');
+      assert(!getEarnedAchievements(rec, { ...win, winnerIndex: 1 }).includes('first_win'), 'A loss is not a win');
+      assert(getEarnedAchievements(rec, { ...win, mode: 'pass_and_play' }).length === 0, 'Pass & Play never counts');
+
+      const all = GAME_EVENTS.reduce((r, e) => recordWorldEvent(recordWorldEvent(r, e.id), e.id), createGameRecord());
+      assert(all.seenEvents.length === GAME_EVENTS.length && getEarnedAchievements(all, s).includes('all_events'), 'Event collection');
     });
 
     // Render Results
