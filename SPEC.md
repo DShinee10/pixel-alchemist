@@ -48,6 +48,10 @@
    - `archmage` (*Đại Pháp Sư*): Lookahead scoring targeting Patrons, engine building, and smart Reserve blocking when opponent is close to buying a high-value card.
 2. **Pass & Play (2P Local):** Two humans on one device with a clean privacy handoff overlay between turns (hiding blind-reserved cards if needed).
 
+### Optional layers (both modes)
+- **World Events (*Sự kiện*):** Toggleable, on by default. At the start of every 4th round one of 7 announced events rearranges the table (tokens, market cards or Patrons). Events never change the rules in Section 2, never run in the final round, and always conserve tokens, cards and the 10-token hand limit. With events off the game is exactly the Section 2 rules.
+- **Achievements (*Thành tựu*):** 12 badges stored in `localStorage`, earned by the human in bot games only.
+
 ## 4. Architecture & File Layout
 ```text
 D:\pixel-alchemist\
@@ -57,13 +61,17 @@ D:\pixel-alchemist\
 │   └── pixel.css           # Crisp retro 2D pixel styling & animations
 ├── src/
 │   ├── data/
-│   │   └── cards.js        # Balanced 54 recipe cards + 6 Patrons + gem metadata
+│   │   ├── cards.js        # Balanced 54 recipe cards + 6 Patrons + gem metadata
+│   │   └── achievements.js # Achievement definitions + pure per-game tracking
 │   ├── engine/
-│   │   └── gameEngine.js   # Pure immutable-friendly Splendor rules engine
+│   │   ├── gameEngine.js   # Pure immutable-friendly Splendor rules engine
+│   │   └── events.js       # Optional World Events (pure, seeded)
 │   ├── ai/
 │   │   └── botAI.js        # 2-level Bot AI (apprentice + archmage)
 │   ├── render/
-│   │   └── pixelSprites.js # Procedural 16x16 / 24x24 crisp pixel art canvas sprites
+│   │   ├── pixelSprites.js # Procedural 16x16 / 24x24 crisp pixel art canvas sprites
+│   │   ├── cauldron.js     # Animated header cauldron
+│   │   └── fx.js           # Flying tokens + particle bursts overlay
 │   ├── audio/
 │   │   └── sfx.js          # Web Audio API 8-bit chiptune sound effects
 │   └── ui/
@@ -90,3 +98,9 @@ D:\pixel-alchemist\
     - `{ type: 'DISCARD_TOKENS', tokens: { R: 1, ... } }`
 - `src/ai/botAI.js` exports:
   - `chooseBotAction(state, difficulty = 'archmage')` -> valid action accepted by `applyAction` (including `DISCARD_TOKENS` when `state.phase === 'DISCARD_TOKENS'`).
+- `src/engine/events.js` exports (optional layer; `gameEngine.js` and `botAI.js` do not know about it):
+  - `GAME_EVENTS`, `EVENT_INTERVAL`, `TAX_THRESHOLD`, `isEventRound(turnNumber)`
+  - `getScheduledEvent(seed, round)` -> `{ event, round, tier, forecast }`
+  - `getUpcomingEvent(seed, turnNumber)` -> the same plus `roundsLeft`
+  - `applyScheduledEvent(state)` -> `{ state, event, moves: [{ color, from, to }], summary }`, where `from`/`to` is `'bank'` or a player index. Call it once, when a new event round starts in the `ACTION` phase.
+- `src/data/achievements.js` exports: `ACHIEVEMENTS`, `createGameRecord(seenEvents)`, `recordEvents(record, state, events)`, `recordWorldEvent(record, eventId)`, `getEarnedAchievements(record, state)` -> ids.

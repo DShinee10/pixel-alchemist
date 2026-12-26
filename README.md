@@ -13,6 +13,8 @@
 - **2 Game Modes:**
   - 🤖 **Solo vs Bot AI:** *Tập Sự* (Greedy) & *Đại Pháp Sư* (Strategic lookahead, Patron synergy, Gold-preserving discards, and 1-turn opponent threat Reserve blocking — beats *Tập Sự* 5/5 in automated tests).
   - 👥 **Pass & Play (2P Local):** Two players on one device with a clean turn-handoff overlay.
+- **World Events (optional):** every 4 rounds one of 7 announced events shakes up the table; switch them off for the original rules.
+- **12 Achievements** to unlock in bot games, saved in the browser.
 - **Retro 2D Pixel Presentation:** Procedural crisp `image-rendering: pixelated` sprites and procedural 8-bit chiptune Web Audio SFX (zero external assets).
 
 ## 🚀 Run Locally
@@ -23,7 +25,7 @@ python -m http.server 8765
 ```
 Then open:
 - Game: `http://localhost:8765/index.html`
-- Automated Test Suite (8 tests + 10 full Bot-vs-Bot matches): `http://localhost:8765/tests/test_suite.html`
+- Automated Test Suite (11 tests, including 30 full Bot-vs-Bot matches): `http://localhost:8765/tests/test_suite.html`
 
 ## 📂 Structure
 ```text
