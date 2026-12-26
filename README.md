@@ -2,7 +2,10 @@
 
 > A cozy 2D pixel-art web board game inspired by **Splendor (2-Player Rules)**, re-themed as a fantasy alchemy workshop. Zero build step — pure HTML5, ES Modules, procedural 2D Pixel Canvas sprites, and 8-bit Web Audio SFX.
 
-![Pixel Alchemist Gameplay](./docs/screenshot.png)
+## 🎮 [Play online](https://dshinee10.github.io/pixel-alchemist/)
+Runs in any modern browser on desktop or mobile, nothing to install.
+
+[![Pixel Alchemist Gameplay](./docs/screenshot.jpg)](https://dshinee10.github.io/pixel-alchemist/)
 
 ## ✨ Features
 - **Full 2-Player Splendor Mechanics:**
@@ -40,5 +43,5 @@ pixel-alchemist/
 │   ├── audio/sfx.js           # Procedural 8-bit Web Audio SFX
 │   └── ui/app.js              # Game UI controller & Pass & Play handoff
 ├── tests/test_suite.html      # Browser-runnable unit & Bot-vs-Bot test suite
-└── docs/screenshot.png
+└── docs/screenshot.jpg
 ```
