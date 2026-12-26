@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pixel Alchemist — Automated Test Suite</title>
+  <style>
+    body { font-family: ui-monospace, Consolas, monospace; background: #120f20; color: #f8f6ff; padding: 20px; }
+    .pass { color: #22c55e; }
+    .fail { color: #ef4444; font-weight: bold; }
+    #summary { font-size: 18px; font-weight: bold; margin-bottom: 14px; padding: 10px; border: 2px solid #473e70; border-radius: 6px; }
+    pre { background: #1d1833; padding: 12px; border-radius: 6px; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <h1>Pixel Alchemist — Engine &amp; Bot AI Automated Tests</h1>
+  <div id="summary">Running tests...</div>
+  <pre id="output"></pre>
+
+  <script type="module">
+    import { GEM_COLORS, ALL_TOKENS, TIER1_CARDS, TIER2_CARDS, TIER3_CARDS, PATRONS } from '../src/data/cards.js';
+    import {
+      createInitialState,
+      getEffectivePayment,
+      getLegalActions,
+      applyAction,
+      getTotalTokens,
+      INITIAL_GEM_COUNT_2P,
+      INITIAL_GOLD_COUNT
+    } from '../src/engine/gameEngine.js';
+    import { chooseBotAction } from '../src/ai/botAI.js';
+
+    const results = [];
+    function assert(cond, msg) {
+      if (!cond) throw new Error(msg);
+    }
+
+    function test(name, fn) {
+      try {
+        fn();
+        results.push({ name, ok: true });
+      } catch (err) {
+        results.push({ name, ok: false, error: err.message });
+      }
+    }
+
+    function assertTokenConservation(state, ctxLabel) {
+      for (const c of GEM_COLORS) {
+        const total = state.bank[c] + state.players[0].tokens[c] + state.players[1].tokens[c];
+        assert(total === INITIAL_GEM_COUNT_2P, `${ctxLabel}: Gem ${c} conservation failed (${total} !== ${INITIAL_GEM_COUNT_2P})`);
+      }
+      const totalGold = state.bank.Y + state.players[0].tokens.Y + state.players[1].tokens.Y;
+      assert(totalGold === INITIAL_GOLD_COUNT, `${ctxLabel}: Gold conservation failed (${totalGold} !== ${INITIAL_GOLD_COUNT})`);
+    }
+
+    // 1. Dataset integrity
+    test('Dataset counts: 24 T1, 18 T2, 12 T3, 6 Patrons', () => {
+      assert(TIER1_CARDS.length === 24, 'Expected 24 Tier 1 cards');
+      assert(TIER2_CARDS.length === 18, 'Expected 18 Tier 2 cards');
+      assert(TIER3_CARDS.length === 12, 'Expected 12 Tier 3 cards');
+      assert(PATRONS.length === 6, 'Expected 6 Patrons');
+    });
+
+    // 2. Seed 0 preservation
+    test('Seed 0 is preserved deterministically', () => {
+      const s0a = createInitialState({ seed: 0 });
+      const s0b = createInitialState({ seed: 0 });
+      const s1337 = createInitialState({ seed: 1337 });
+      assert(s0a.seed === 0, 'Seed 0 should stay 0');
+      assert(s0a.market[1][0].id === s0b.market[1][0].id, 'Same seed 0 must match');
+      assert(s0a.market[1][0].id !== s1337.market[1][0].id || s0a.patrons[0].id !== s1337.patrons[0].id, 'Seed 0 should differ from 1337');
+    });
+
+    // 3. Invalid indices rejected
+    test('Invalid market/reserved indices are safely rejected', () => {
+      const s = createInitialState({ seed: 42 });
+      const r1 = applyAction(s, { type: 'RESERVE_MARKET', tier: 1, index: 'length' });
+      const r2 = applyAction(s, { type: 'CRAFT_MARKET', tier: 1, index: -1 });
+      const r3 = applyAction(s, { type: 'CRAFT_RESERVED', index: 99 });
+      assert(!r1.ok && !r2.ok && !r3.ok, 'Invalid indices must be rejected');
+    });
+
+    // 4. Take 3 different & Take 2 same rules
+    test('Take 3 different and Take 2 same (>=4 bank) rules', () => {
+      let s = createInitialState({ seed: 10 });
+      let res = applyAction(s, { type: 'TAKE_DIFFERENT', colors: ['R', 'B', 'G'] });
+      assert(res.ok, 'Take 3 different should succeed');
+      s = res.state;
+      assertTokenConservation(s, 'after take 3');
+      // Now R has 3 in bank, so Take 2 R must fail while Take 2 W (4 in bank) succeeds
+      assert(!applyAction(s, { type: 'TAKE_SAME', color: 'R' }).ok, 'Take 2 same when bank=3 must fail');
+      res = applyAction(s, { type: 'TAKE_SAME', color: 'W' });
+      assert(res.ok && res.state.players[1].tokens.W === 2, 'Take 2 same when bank=4 must succeed');
+      assertTokenConservation(res.state, 'after take 2');
+    });
+
+    // 5. Reserve Market & Deck + Gold Wild + Max 3 Limit
+    test('Reserve awards Gold Wild and enforces max 3 reserved', () => {
+      let s = createInitialState({ seed: 7 });
+      for (let i = 0; i < 3; i++) {
+        let r = applyAction(s, { type: 'RESERVE_MARKET', tier: 1, index: 0 });
+        assert(r.ok, `Reserve #${i + 1} failed`);
+        s = r.state;
+        // Player 1 takes a turn
+        s = applyAction(s, { type: 'RESERVE_DECK', tier: 2 }).state;
+      }
+      assert(s.players[0].reserved.length === 3, 'Player 0 should have 3 reserved');
+      assert(s.players[0].tokens.Y === 3, 'Player 0 should have 3 Gold');
+      assert(!applyAction(s, { type: 'RESERVE_MARKET', tier: 1, index: 0 }).ok, '4th reserve must fail');
+      assertTokenConservation(s, 'after reserves');
+    });
+
+    // 6. Craft with Permanent Bonus + Gold Wild substitution
+    test('Craft applies permanent bonus discount and Gold Wild substitution', () => {
+      const s = createInitialState({ seed: 99 });
+      const card = s.market[1][0];
+      const p = s.players[0];
+      // Give player bonuses matching first color cost, and Gold Wild for the rest
+      let needed = 0;
+      for (const c of GEM_COLORS) {
+        if (card.cost[c] > 0) {
+          p.bonuses[c] = 1;
+          needed += Math.max(0, card.cost[c] - 1);
+        }
+      }
+      p.tokens.Y = needed;
+      s.bank.Y -= needed;
+      const pay = getEffectivePayment(p, card);
+      assert(pay.canAfford && pay.goldNeeded === needed, 'Payment calculation mismatch');
+      const res = applyAction(s, { type: 'CRAFT_MARKET', tier: 1, index: 0 });
+      assert(res.ok, 'Craft with Gold should succeed');
+      assert(res.state.players[0].bonuses[card.bonus] === (p.bonuses[card.bonus] + 1), 'Bonus should increment');
+      assertTokenConservation(res.state, 'after craft');
+    });
+
+    // 7. 10-Token Hand Limit triggers DISCARD_TOKENS phase
+    test('Exceeding 10 tokens triggers mandatory DISCARD_TOKENS phase', () => {
+      let s = createInitialState({ seed: 12 });
+      s.players[0].tokens = { R: 3, B: 3, G: 3, W: 0, P: 0, Y: 0 };
+      s.bank = { R: 1, B: 1, G: 1, W: 4, P: 4, Y: 5 };
+      const res = applyAction(s, { type: 'TAKE_DIFFERENT', colors: ['R', 'W', 'P'] });
+      assert(res.ok && res.state.phase === 'DISCARD_TOKENS', 'Must enter DISCARD_TOKENS at 12 tokens');
+      const botDiscard = chooseBotAction(res.state, 'archmage');
+      assert(botDiscard && botDiscard.type === 'DISCARD_TOKENS', 'AI must return DISCARD_TOKENS');
+      const after = applyAction(res.state, botDiscard);
+      assert(after.ok && getTotalTokens(after.state.players[0].tokens) === 10, 'Must end at exactly 10 tokens');
+      assertTokenConservation(after.state, 'after discard');
+    });
+
+    // 8. Full 10 Automated Bot-vs-Bot Matches (Archmage vs Apprentice & Archmage vs Archmage)
+    test('10 Full Automated Bot-vs-Bot matches complete cleanly with 100% token conservation', () => {
+      let archmageWins = 0;
+      let totalTurns = 0;
+      for (let g = 0; g < 10; g++) {
+        let s = createInitialState({ mode: 'bot', difficulty: 'archmage', seed: 1000 + g });
+        let steps = 0;
+        while (s.phase !== 'GAME_OVER' && steps < 400) {
+          const diff = g < 5 ? (s.currentPlayerIndex === 0 ? 'archmage' : 'apprentice') : 'archmage';
+          const act = chooseBotAction(s, diff);
+          assert(act !== null, `Game ${g} step ${steps}: Bot returned null action`);
+          const res = applyAction(s, act);
+          assert(res.ok, `Game ${g} step ${steps}: Bot chose illegal action ${JSON.stringify(act)}: ${res.error}`);
+          s = res.state;
+          assertTokenConservation(s, `Game ${g} step ${steps}`);
+          steps++;
+        }
+        assert(s.phase === 'GAME_OVER', `Game ${g} did not finish within 400 steps`);
+        if (g < 5 && s.winnerIndex === 0) archmageWins++;
+        totalTurns += s.turnNumber;
+      }
+      window.__TEST_META__ = { archmageWinsOutOf5: archmageWins, avgTurns: (totalTurns / 10).toFixed(1) };
+    });
+
+    // Render Results
+    const passed = results.filter(r => r.ok).length;
+    const failed = results.length - passed;
+    const summaryEl = document.getElementById('summary');
+    summaryEl.className = failed === 0 ? 'pass' : 'fail';
+    summaryEl.textContent = `${failed === 0 ? 'ALL TESTS PASSED' : 'TESTS FAILED'}: ${passed}/${results.length} passed` +
+      (window.__TEST_META__ ? ` | Archmage vs Apprentice: ${window.__TEST_META__.archmageWinsOutOf5}/5 wins | Avg turns: ${window.__TEST_META__.avgTurns}` : '');
+
+    document.getElementById('output').textContent = results
+      .map(r => `${r.ok ? '✅ PASS' : '❌ FAIL'} — ${r.name}${r.error ? '\n    ' + r.error : ''}`)
+      .join('\n');
+  </script>
+</body>
+</html>
