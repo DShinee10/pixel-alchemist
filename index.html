@@ -11,7 +11,7 @@
     <!-- Top Header -->
     <header class="pixel-panel top-bar">
       <div class="brand">
-        <img id="brand-logo" class="pixelated" width="36" height="36" alt="Pixel Alchemist" />
+        <canvas id="cauldron" class="cauldron pixelated" role="img" aria-label="Vạc giả kim đang sôi, đổi màu theo nguyên liệu vừa lấy" title="Màu thuốc đổi theo nguyên liệu vừa được lấy"></canvas>
         <div>
           <h1 class="brand-title">PIXEL ALCHEMIST</h1>
           <div class="brand-sub">Board Game Giả Kim 2D Pixel • Chuẩn luật Splendor 2P</div>
@@ -24,7 +24,8 @@
           <option value="bot:apprentice">🤖 Đấu Bot: Tập Sự</option>
           <option value="pass_and_play">👥 2 Người Chung Máy (Pass &amp; Play)</option>
         </select>
-        <button id="btn-sfx" class="pixel-btn" title="Bật/tắt âm thanh 8-bit">🔊 Âm thanh</button>
+        <button id="btn-sfx" class="pixel-btn" title="Bật/tắt hiệu ứng âm thanh 8-bit" aria-pressed="true">🔊 Âm thanh</button>
+        <button id="btn-music" class="pixel-btn" title="Bật/tắt nhạc nền chiptune" aria-pressed="false">🎵 Nhạc: Tắt</button>
         <button id="btn-rules" class="pixel-btn">📖 Luật chơi</button>
         <button id="btn-new-game" class="pixel-btn primary">↻ Ván mới</button>
       </div>
@@ -32,23 +33,26 @@
 
     <!-- Turn Banner -->
     <section class="turn-strip">
-      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div class="turn-info">
         <span id="turn-badge" class="turn-badge">LƯỢT 1 • PHÁP SƯ 1</span>
         <span id="final-round-badge" class="final-round-pill" style="display:none;">⚡ VÒNG CUỐI!</span>
         <span id="turn-hint">Chọn 3 nguyên liệu khác màu, 2 viên cùng màu (kho ≥ 4), Giữ thẻ hoặc Chế tạo công thức.</span>
       </div>
-      <div id="stats-pill" style="color:var(--text-muted); font-weight:700;">🏆 Thành tích: 0 thắng / 0 ván</div>
+      <div class="turn-tools">
+        <button id="btn-hint" class="pixel-btn hint-btn" title="Hỏi Đại Pháp Sư nước đi tốt nhất (3 lần mỗi ván)">💡 Gợi ý (3/3)</button>
+        <button id="btn-achievements" class="pixel-btn">🏆 Thành tựu</button>
+      </div>
     </section>
 
     <!-- Upper Grid: Players & Patrons -->
     <section class="upper-grid">
       <div class="pixel-panel">
-        <div style="font-weight:800; margin-bottom:8px;">🧙 Đấu Thủ (Mục tiêu ≥ 15 Điểm Uy Tín)</div>
+        <div class="panel-title">🧙 Đấu Thủ (Mục tiêu ≥ 15 Điểm Uy Tín)</div>
         <div id="players-container" class="players-grid"></div>
       </div>
 
       <div class="pixel-panel">
-        <div style="font-weight:800; margin-bottom:8px;">👑 Bậc Thầy Giả Kim (+3 Điểm tự động khi đủ giảm giá vĩnh viễn)</div>
+        <div class="panel-title">👑 Bậc Thầy Giả Kim (+3 Điểm tự động khi đủ giảm giá vĩnh viễn)</div>
         <div id="patrons-container" class="patrons-grid"></div>
       </div>
     </section>
@@ -56,11 +60,12 @@
     <!-- Bank Tokens -->
     <section class="pixel-panel bank-bar">
       <div class="bank-header">
-        <div style="font-weight:800;">
+        <div class="panel-title">
           🧪 Kho Nguyên Liệu — Chọn <strong>3 màu khác nhau</strong> hoặc bấm 2 lần vào <strong>1 màu còn ≥ 4</strong>
         </div>
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span id="picked-readout" style="color:var(--text-muted); font-weight:700;">Đang chọn: chưa chọn</span>
+        <div class="bank-actions">
+          <span class="key-legend" aria-hidden="true"><kbd>1</kbd>–<kbd>5</kbd> chọn • <kbd>Enter</kbd> lấy • <kbd>Esc</kbd> bỏ</span>
+          <span id="picked-readout">Đang chọn: chưa chọn</span>
           <button id="btn-clear-pick" class="pixel-btn" style="display:none;">Bỏ chọn</button>
           <button id="btn-confirm-take" class="pixel-btn primary" disabled>Lấy nguyên liệu</button>
         </div>
@@ -71,16 +76,25 @@
     <!-- Main Board: 3-Tier Market + Alchemy Log -->
     <section class="main-board">
       <div class="pixel-panel">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:6px;">
-          <span style="font-weight:800;">📜 Chợ Công Thức Giả Kim (3 Tầng)</span>
-          <span style="color:var(--text-muted); font-size:12px;">Thẻ viền xanh lá = Đủ nguyên liệu chế tạo ngay!</span>
+        <div class="market-head">
+          <span class="panel-title">📜 Chợ Công Thức Giả Kim (3 Tầng)</span>
+          <span class="market-note">Thẻ viền xanh lá = Đủ nguyên liệu chế tạo ngay!</span>
         </div>
         <div id="market-container" class="market-tiers"></div>
       </div>
 
       <aside class="pixel-panel log-box">
-        <div style="font-weight:800;">📓 Nhật Ký Phòng Giả Kim</div>
-        <div id="log-container" class="log-list"></div>
+        <section class="event-panel">
+          <div class="event-head">
+            <span class="panel-title">🎲 Sự Kiện</span>
+            <button id="btn-events" class="pixel-btn" title="Bật/tắt sự kiện ngẫu nhiên" aria-pressed="true">Đang bật</button>
+          </div>
+          <div id="event-forecast" class="event-forecast"></div>
+        </section>
+        <div class="panel-title">📓 Nhật Ký Phòng Giả Kim</div>
+        <div class="log-scroll">
+          <div id="log-container" class="log-list"></div>
+        </div>
       </aside>
     </section>
   </div>
@@ -121,7 +135,23 @@
         </li>
         <li><strong style="color:var(--text-main);">Giảm giá vĩnh viễn:</strong> Mỗi thẻ đã chế tạo cộng +1 giảm giá vĩnh viễn cho nguyên tố tương ứng và giúp gọi <strong>Bậc Thầy Giả Kim (+3đ)</strong> tự động.</li>
         <li><strong style="color:var(--text-main);">Giới hạn tay:</strong> Cuối lượt giữ tối đa <strong>10 viên</strong> nguyên liệu (tính cả Tinh Chất Vàng).</li>
+        <li><strong style="color:var(--text-main);">Sự kiện:</strong> Cứ <strong>4 vòng</strong> có một biến cố làm thay đổi bàn chơi, được báo trước ở khung bên phải. Tắt đi để chơi đúng luật gốc.</li>
+        <li><strong style="color:var(--text-main);">Thành tựu:</strong> Mở khóa khi <strong>đấu Bot</strong>; xem danh sách bằng nút 🏆.</li>
+        <li><strong style="color:var(--text-main);">Phím tắt:</strong> <kbd>1</kbd>–<kbd>5</kbd> chọn nguyên liệu, <kbd>Enter</kbd> xác nhận, <kbd>Esc</kbd> bỏ chọn. Khi phải trả nguyên liệu, <kbd>6</kbd> là Tinh Chất Vàng.</li>
+        <li><strong style="color:var(--text-main);">Gợi ý:</strong> Mỗi người có <strong>3 lần</strong> hỏi Đại Pháp Sư mỗi ván; nước đi được khuyên sẽ sáng lên trên bàn.</li>
       </ul>
+    </div>
+  </div>
+
+  <!-- Achievements Modal -->
+  <div id="achievements-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2 id="achievements-title" class="modal-title">🏆 Thành tựu</h2>
+        <button id="btn-close-achievements" class="pixel-btn" aria-label="Đóng">✕</button>
+      </div>
+      <p id="achievements-stats" style="margin:0; color:var(--text-muted);"></p>
+      <ul id="achievements-grid" class="achievements-grid"></ul>
     </div>
   </div>
 
@@ -131,9 +161,13 @@
       <div id="victory-emoji" style="font-size:40px;">🏆</div>
       <h2 id="victory-title" class="modal-title">CHIẾN THẮNG!</h2>
       <p id="victory-summary" style="margin:0; color:var(--text-muted);"></p>
+      <p id="victory-stats" style="margin:0; color:var(--gold); font-weight:700;"></p>
       <button id="btn-play-again" class="pixel-btn primary">Chơi ván mới</button>
     </div>
   </div>
+
+  <!-- World Event Announcement -->
+  <div id="event-banner" class="event-banner hidden" role="status"></div>
 
   <!-- Toast Notifications -->
   <div id="toast-stack" class="toast-stack"></div>
